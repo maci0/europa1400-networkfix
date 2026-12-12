@@ -1,5 +1,5 @@
 ZIG ?= zig
-ZIG_VERSION_EXPECTED := 0.16.0
+ZIG_VERSION_EXPECTED := 0.17.1
 # Pinned: clang-format reflows differently between major versions, so an
 # unpinned tool silently turns `make lint` into "whatever the runner shipped
 # this month". CI installs this exact version (.github/workflows/build.yml).
@@ -76,8 +76,8 @@ LDFLAGS := -lc -lws2_32 -lshlwapi -ladvapi32 -luser32
 .DEFAULT_GOAL := all
 
 check-zig:
-	@$(ZIG) version | grep -q "$(ZIG_VERSION_EXPECTED)" || \
-		(echo "ERROR: Zig $(ZIG_VERSION_EXPECTED) required, got $$( $(ZIG) version)" && exit 1)
+	@version=$$($(ZIG) version) && test "$$version" = "$(ZIG_VERSION_EXPECTED)" || \
+		(echo "ERROR: Zig $(ZIG_VERSION_EXPECTED) required, got $$version" && exit 1)
 
 check-clang-format:
 	@$(CLANG_FORMAT) --version | grep -q "$(CLANG_FORMAT_VERSION_EXPECTED)" || \
@@ -102,21 +102,21 @@ build-test: check-zig $(TEST_TARGET)
 
 $(TARGET): $(SRCS) $(HDRS)
 	mkdir -p $(dir $@)
-	$(ZIG) build-lib --name networkfix -femit-bin=$@ -target x86-windows-gnu -dynamic -O ReleaseSmall \
+	$(ZIG) build-lib --name networkfix -femit-bin=$@ -target x86-windows-gnu -dynamic -O small \
 $(CFLAGS) $(LDFLAGS) \
 $(MINHOOK_SRCS) -cflags $(WARNFLAGS) -- \
 $(CORE_SRCS)
 
 $(DEBUG_TARGET): $(SRCS) $(HDRS)
 	mkdir -p $(dir $@)
-	$(ZIG) build-lib --name networkfix-debug -femit-bin=$@ -target x86-windows-gnu -dynamic -O Debug \
+	$(ZIG) build-lib --name networkfix-debug -femit-bin=$@ -target x86-windows-gnu -dynamic -O debug \
 $(CFLAGS) $(LDFLAGS) \
 $(MINHOOK_SRCS) -cflags $(WARNFLAGS) -- \
 $(CORE_SRCS)
 
 $(TEST_TARGET): $(TEST_SRCS) $(HDRS)
 	mkdir -p $(dir $@)
-	$(ZIG) build-exe --name test_hooks -femit-bin=$@ -target x86-windows-gnu -O Debug \
+	$(ZIG) build-exe --name test_hooks -femit-bin=$@ -target x86-windows-gnu -O debug \
 -DNETWORKFIX_TEST=1 \
 $(CFLAGS) $(LDFLAGS) \
 $(MINHOOK_SRCS) -cflags $(WARNFLAGS) -- \

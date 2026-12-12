@@ -72,14 +72,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.zig
-          key: zig-0.16.0-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
+          key: zig-0.17.1-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: |
-            zig-0.16.0-${{ runner.os }}-
+            zig-0.17.1-${{ runner.os }}-
 
-      - name: Set up Zig 0.16.0
+      - name: Set up Zig 0.17.1
         env:
-          ZIG_VERSION: 0.16.0
-          ZIG_SHA256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+          ZIG_VERSION: 0.17.1
+          ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
         run: |
           if [ -x "$HOME/.zig/zig" ]; then
             echo "Zig cache hit"

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Changed
+
+- Build and package the 32-bit Windows plugin with Zig 0.17.1. The build checks
+  the exact Zig version and uses its `small` and `debug` optimization names.
+- CI: update astral-sh/setup-uv from 10.3.0 to 10.4.2 and
+  softprops/action-gh-release from 3.0.3 to 3.0.5.
+
 ## [0.6.0] - 2026-10-21
 
 ### Changed
@@ -244,7 +253,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial ASI plugin with MinHook hooks for `recv`/`send`/`GetTickCount`/`srv_gameStreamReader`, pattern matcher,
   SHA256 version detection, and Wine integration tests (`make test`).
 
-[Unreleased]: https://github.com/maci0/europa1400-networkfix/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/maci0/europa1400-networkfix/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/maci0/europa1400-networkfix/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/maci0/europa1400-networkfix/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/maci0/europa1400-networkfix/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/maci0/europa1400-networkfix/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/maci0/europa1400-networkfix/compare/v0.3.0...v0.4.0

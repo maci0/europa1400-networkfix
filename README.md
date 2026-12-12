@@ -46,7 +46,7 @@ On a real Windows install the Gold Edition ASI loader picks up `networkfix.asi` 
 
 ### Prerequisites
 
-- [Zig](https://ziglang.org/) (version 0.16.0, pinned in `Makefile:ZIG_VERSION_EXPECTED` and `.github/workflows/build.yml`) - Cross-platform C compiler
+- [Zig](https://ziglang.org/) (version 0.17.1, pinned in `Makefile:ZIG_VERSION_EXPECTED` and `.github/workflows/build.yml`) - Cross-platform C compiler
 - [make](https://www.gnu.org/software/make/) - Build automation
 - [clang-format](https://clang.llvm.org/docs/ClangFormat.html) (optional) - Code formatting
 

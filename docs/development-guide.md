@@ -20,7 +20,7 @@ This guide covers everything needed to build, modify, debug, and contribute to t
 ### Windows Development
 
 **Required Tools:**
-- [Zig](https://ziglang.org/download/) 0.16.0 (pinned: `make check-zig` verifies, CI caches `~/.zig`)
+- [Zig](https://ziglang.org/download/) 0.17.1 (pinned: `make check-zig` verifies, CI caches `~/.zig`)
 - [Make for Windows](http://gnuwin32.sourceforge.net/packages/make.htm) or use Git Bash
 - [clang-format](https://releases.llvm.org/download.html) 22.1.8 exactly, for `make format` / `make lint` (`uvx clang-format@22.1.8` if your distro ships another version)
 
@@ -31,7 +31,7 @@ This guide covers everything needed to build, modify, debug, and contribute to t
 
 **Install Zig:**
 ```powershell
-# Download from https://ziglang.org/download/
+# Download Zig 0.17.1 from https://ziglang.org/download/
 # Extract to C:\zig
 # Add C:\zig to PATH
 zig version  # Verify installation
@@ -49,13 +49,13 @@ sudo apt-get install make git
 # Arch Linux
 sudo pacman -S make clang git
 
-# Install Zig 0.16.0 (must match Makefile:ZIG_VERSION_EXPECTED)
-curl -O https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
-# ARM64 Linux: use zig-aarch64-linux-0.16.0.tar.xz instead
-tar -xf zig-x86_64-linux-0.16.0.tar.xz
-sudo mv zig-x86_64-linux-0.16.0 /opt/zig
-export PATH=$PATH:/opt/zig
-zig version  # must print 0.16.0 or `make check-zig` will fail
+# Install Zig 0.17.1 (must match Makefile:ZIG_VERSION_EXPECTED)
+curl -O https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+# ARM64 Linux: use zig-aarch64-linux-0.17.1.tar.xz instead
+tar -xf zig-x86_64-linux-0.17.1.tar.xz
+sudo mv zig-x86_64-linux-0.17.1 /opt/zig
+export PATH=/opt/zig:$PATH
+zig version  # must print 0.17.1 or `make check-zig` will fail
 ```
 
 **Testing on Linux:**
@@ -75,20 +75,20 @@ brew install make git
 # clang-format must be 22.1.8 (see Code Style Guidelines); use
 # uvx clang-format@22.1.8 if brew ships another version
 
-# Install Zig 0.16.0 (must match Makefile:ZIG_VERSION_EXPECTED)
+# Install Zig 0.17.1 (must match Makefile:ZIG_VERSION_EXPECTED)
 brew install zig
-zig version  # must print 0.16.0 or `make check-zig` will fail
+zig version  # must print 0.17.1 or `make check-zig` will fail
 ```
 
-If Homebrew's `zig` formula is newer than 0.16.0, install the pinned version
+If Homebrew's `zig` formula ships a different version, install the pinned version
 from the official release instead:
 
 ```bash
-curl -O https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz
-# Intel Macs: zig-x86_64-macos-0.16.0.tar.xz
-tar -xf zig-aarch64-macos-0.16.0.tar.xz
-export PATH=$PATH:"$(pwd)/zig-aarch64-macos-0.16.0"
-zig version  # must print 0.16.0
+curl -O https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz
+# Intel Macs: zig-x86_64-macos-0.17.1.tar.xz
+tar -xf zig-aarch64-macos-0.17.1.tar.xz
+export PATH="$(pwd)/zig-aarch64-macos-0.17.1:$PATH"
+zig version  # must print 0.17.1
 ```
 
 ## Building from Source
@@ -144,10 +144,10 @@ CFLAGS := -I$(MINHOOK_DIR)/include -Isrc -DCUSTOM_FLAG
 LDFLAGS := -lc -lws2_32 -lshlwapi -ladvapi32 -lcustomlib
 
 # Change optimization level
-# -O ReleaseSmall (default) - Smallest size
-# -O ReleaseFast - Maximum speed
-# -O ReleaseSafe - Safety checks enabled
-# -O Debug - No optimization, full debug info
+# -O small (release build) - Smallest size
+# -O fast - Maximum speed
+# -O safe - Optimization with safety checks
+# -O debug (debug and test builds) - Safety checks and debug info
 ```
 
 ### Build Troubleshooting
@@ -159,7 +159,7 @@ LDFLAGS := -lc -lws2_32 -lshlwapi -ladvapi32 -lcustomlib
 - **Solution:** Initialize submodules: `git submodule update --init --recursive`
 
 **Problem:** MinHook compilation errors
-- **Solution:** Ensure using Zig 0.16.0 (pinned), check submodule is at correct commit: `zig version` must match `Zig 0.16.0`
+- **Solution:** Confirm `zig version` prints `0.17.1` and check that the MinHook submodule is at the pinned commit.
 
 **Problem:** `make: command not found` on Windows
 - **Solution:** Use Git Bash or install Make for Windows
