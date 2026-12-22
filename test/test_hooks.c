@@ -1296,7 +1296,154 @@ static void test_sleep_thunk_rejects_import_dir_wrap(void)
     teardown_walker();
 }
 
+/* ---- server.dll code patch tests ---- */
+
+static void test_cp_find_all_counts_and_offsets(void)
+{
+    const uint8_t hay[] = {0x01, 0xAA, 0xBB, 0x02, 0xAA, 0xBB, 0xAA, 0xBB, 0x03};
+    const uint8_t pat[] = {0xAA, 0xBB};
+    size_t        offs[4] = {0};
+    size_t        n = cp_find_all(hay, sizeof(hay), pat, sizeof(pat), offs, 4);
+    CHECK(n == 3, "expected 3 matches, got %u", (unsigned)n);
+    CHECK(offs[0] == 1 && offs[1] == 4 && offs[2] == 6, "unexpected offsets %u %u %u",
+          (unsigned)offs[0], (unsigned)offs[1], (unsigned)offs[2]);
+
+    /* More matches than slots: the count is still the real total. */
+    n = cp_find_all(hay, sizeof(hay), pat, sizeof(pat), offs, 1);
+    CHECK(n == 3, "expected total 3 with 1 slot, got %u", (unsigned)n);
+
+    /* Overlapping candidates are counted once. */
+    const uint8_t aaa[] = {0xAA, 0xAA, 0xAA, 0xAA};
+    const uint8_t aa[] = {0xAA, 0xAA};
+    n = cp_find_all(aaa, sizeof(aaa), aa, sizeof(aa), NULL, 0);
+    CHECK(n == 2, "expected 2 non-overlapping matches, got %u", (unsigned)n);
+
+    /* Degenerate inputs. */
+    CHECK(cp_find_all(hay, sizeof(hay), pat, 0, NULL, 0) == 0, "empty pattern must not match");
+    CHECK(cp_find_all(pat, sizeof(pat), hay, sizeof(hay), NULL, 0) == 0,
+          "pattern longer than haystack must not match");
+    CHECK(cp_find_all(NULL, 10, pat, sizeof(pat), NULL, 0) == 0, "NULL haystack must not match");
+}
+
+static void test_server_code_patch_table_is_valid(void)
+{
+    int n = 0;
+    for (const code_patch_t *p = server_code_patches; p->name; p++, n++)
+    {
+        CHECK(cp_patch_is_valid(p), "patch %s is not valid", p->name);
+    }
+    CHECK(n == 1, "expected 1 patch, got %d", n);
+
+    code_patch_t bad = server_code_patches[0];
+    bad.patch_offset = bad.pattern_len; /* write would leave the match */
+    CHECK(!cp_patch_is_valid(&bad), "out-of-range write must be rejected");
+}
+
+/* Builds a writable fake .text with `copies` instances of a patch's pattern
+ * spread through filler bytes. Returns the page (caller frees). */
+static BYTE *make_fake_text(const code_patch_t *p, int copies, size_t *size)
+{
+    *size = 4096;
+    BYTE *text = (BYTE *)VirtualAlloc(NULL, *size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ);
+    if (!text)
+        return NULL;
+    DWORD old;
+    VirtualProtect(text, *size, PAGE_READWRITE, &old);
+    memset(text, 0xCC, *size);
+    for (int i = 0; i < copies; i++)
+        memcpy(text + 100 + (size_t)i * 300, p->pattern, p->pattern_len);
+    VirtualProtect(text, *size, PAGE_EXECUTE_READ, &old);
+    return text;
+}
+
+static void test_apply_code_patch_writes_each_expected_site(void)
+{
+    for (const code_patch_t *p = server_code_patches; p->name; p++)
+    {
+        size_t size = 0;
+        BYTE  *text = make_fake_text(p, (int)p->expected_count, &size);
+        CHECK(text != NULL, "VirtualAlloc failed");
+        if (!text)
+            return;
+
+        size_t written = apply_code_patch(p, text, size);
+        CHECK(written == p->expected_count, "%s: wrote %u sites, expected %u", p->name,
+              (unsigned)written, (unsigned)p->expected_count);
+        for (size_t i = 0; i < p->expected_count; i++)
+        {
+            const BYTE *site = text + 100 + i * 300 + p->patch_offset;
+            CHECK(memcmp(site, p->replacement, p->replacement_len) == 0, "%s: site %u not patched",
+                  p->name, (unsigned)i);
+        }
+        /* Already patched: the pattern is gone, a second run changes nothing. */
+        CHECK(apply_code_patch(p, text, size) == 0, "%s: second run must be a no-op", p->name);
+        VirtualFree(text, 0, MEM_RELEASE);
+    }
+}
+
+static void test_apply_code_patch_skips_on_unexpected_count(void)
+{
+    const code_patch_t *p = &server_code_patches[0]; /* RECVFIX expects exactly 1 */
+    size_t              size = 0;
+    BYTE               *text = make_fake_text(p, 2, &size);
+    CHECK(text != NULL, "VirtualAlloc failed");
+    if (!text)
+        return;
+    CHECK(apply_code_patch(p, text, size) == 0, "two matches must not be patched");
+    CHECK(memcmp(text + 100, p->pattern, p->pattern_len) == 0, "first site was modified");
+    CHECK(memcmp(text + 400, p->pattern, p->pattern_len) == 0, "second site was modified");
+    VirtualFree(text, 0, MEM_RELEASE);
+}
+
+static void test_apply_code_patch_honours_opt_out(void)
+{
+    const code_patch_t *p = &server_code_patches[0];
+    size_t              size = 0;
+    BYTE               *text = make_fake_text(p, 1, &size);
+    CHECK(text != NULL, "VirtualAlloc failed");
+    if (!text)
+        return;
+    SetEnvironmentVariableA(p->opt_out_env, "0");
+    CHECK(apply_code_patch(p, text, size) == 0, "opt-out must skip the patch");
+    CHECK(memcmp(text + 100, p->pattern, p->pattern_len) == 0, "site modified despite opt-out");
+    SetEnvironmentVariableA(p->opt_out_env, NULL);
+    VirtualFree(text, 0, MEM_RELEASE);
+}
+
 /* ---- Real server.dll fixture tests ---- */
+
+/* Code patches against a real loaded server.dll: every pattern occurs exactly
+ * as often as expected in its .text section, and applying them rewrites
+ * those sites. The image is this test's private copy. */
+static void check_code_patches_on_image(HMODULE h, size_t image_size)
+{
+    if (image_size == 0)
+        return;
+
+    HMODULE saved_dll = g_hServerDll;
+    size_t  saved_size = g_server_size;
+    g_hServerDll = h;
+    g_server_size = image_size;
+
+    BYTE  *text = NULL;
+    size_t text_size = 0;
+    CHECK(find_server_text_section(&text, &text_size) == TRUE, ".text section not found");
+    if (text)
+    {
+        for (const code_patch_t *p = server_code_patches; p->name; p++)
+        {
+            size_t n = cp_find_all(text, text_size, p->pattern, p->pattern_len, NULL, 0);
+            printf("    %s: %u site(s)\n", p->name, (unsigned)n);
+            CHECK(n == p->expected_count, "%s: found %u sites, expected %u", p->name, (unsigned)n,
+                  (unsigned)p->expected_count);
+            CHECK(apply_code_patch(p, text, text_size) == p->expected_count,
+                  "%s: not applied to the real image", p->name);
+        }
+    }
+
+    g_hServerDll = saved_dll;
+    g_server_size = saved_size;
+}
 
 /* Looks up a hash in known_versions[]. Returns matching entry or NULL. */
 static const server_version_info_t *lookup_known_version(const char *hash)
@@ -1376,6 +1523,8 @@ static void run_fixture_tests(const wchar_t *fixture_path)
                   first + 1 + second);
         }
     }
+
+    check_code_patches_on_image(h, mi.SizeOfImage);
 
     FreeLibrary(h);
 }
@@ -1721,6 +1870,12 @@ int main(void)
     RUN(test_sleep_thunk_sentinel_outside_view_returns_null);
     RUN(test_sleep_thunk_rejects_e_lfanew_wrap);
     RUN(test_sleep_thunk_rejects_import_dir_wrap);
+
+    RUN(test_cp_find_all_counts_and_offsets);
+    RUN(test_server_code_patch_table_is_valid);
+    RUN(test_apply_code_patch_writes_each_expected_site);
+    RUN(test_apply_code_patch_skips_on_unexpected_count);
+    RUN(test_apply_code_patch_honours_opt_out);
 
     WSACleanup();
 

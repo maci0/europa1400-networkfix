@@ -28,12 +28,15 @@ void cleanup_hooks(void);
 typedef int(__cdecl *srv_gameStreamReader_t)(int *ctx, int received, int totalLen);
 
 #ifdef NETWORKFIX_TEST
+#include "code_patches.h"
 extern BOOL g_test_force_caller_server;
 /* Internals exposed so the Wine test suite can drive them directly. */
 BOOL is_safe_server_path(const char *path);
 BOOL path_is_within_dir(const char *path, const char *dir);
 BOOL server_hash_mismatch(const char pre[SHA256_HEX_SIZE], const char post[SHA256_HEX_SIZE]);
 IMAGE_THUNK_DATA *find_kernel32_sleep_thunk(void);
+BOOL              find_server_text_section(BYTE **start, size_t *size);
+size_t            apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size);
 BOOL              init_server_module(void);
 void              reset_server_globals(void);
 extern HMODULE    g_hServerDll;

@@ -35,6 +35,7 @@ On a real Windows install the Gold Edition ASI loader picks up `networkfix.asi` 
 2. **`TCP_NODELAY`**: disables Nagle on `server.dll` sockets (latency-sensitive small messages; off with `NETWORKFIX_NODELAY=0`)
 3. **Game-specific hook** (`srv_gameStreamReader`): resets the persistent `ctx[0xE]` error flag that causes "Out of Sync"
 4. **Fast sync**: clamps `server.dll`'s pump `Sleep(30)` to 1 ms via its KERNEL32 IAT (off with `NETWORKFIX_FASTSYNC=0`)
+5. **Receive counter fix**: patches an uninitialized variable in `server.dll`'s receive routine that corrupts the byte counter whenever a message's payload arrives in a later `recv` than its header. Symptom: `recv` called with a negative length (WSAEFAULT 10014) and a dropped connection (off with `NETWORKFIX_RECVFIX=0`)
 
 ### Technical Stack
 
@@ -144,6 +145,11 @@ CycloneDX `sbom.json`. Only the `.asi` goes into the game directory.
   - Check `hook_log.txt` for error messages like "Failed to load server.dll"
   - Verify your `game.ini` has correct server path in `[Network]` section
   - Try the debug version: `make debug` and use `networkfix-debug.asi`
+
+#### Disconnect With "recv: Suspicious parameters ... len=-63xxx"
+- **Symptoms:** The session aborts, sometimes right after a change of year, and `hook_log.txt` shows `recv: Suspicious parameters` with a large negative length followed by error 10014 (WSAEFAULT).
+- **Cause:** An uninitialized variable in `server.dll`'s receive routine (`0x10009B28` in the German Steam build). When the header of a message arrived in an earlier `recv` call than its payload, the low 16 bits of the connection address are added to the received-byte counter, so the remaining length turns negative.
+- **Fix:** Patched in memory at startup (`[RECVFIX]` in the log). Check the log for `[RECVFIX] Patched server.dll`.
 
 #### Hook Creation Failures
 - **Symptoms:** Log shows "Failed to create hook" messages

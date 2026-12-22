@@ -214,6 +214,8 @@ optimization and symbols).
 - `[SHA256]` - File hashing (version detection)
 - `[NODELAY]` - TCP_NODELAY application
 - `[FASTSYNC]` - server.dll Sleep IAT patch
+- `[RECVFIX]` - server.dll receive counter code patch
+- `[PATCH]` - Code patch infrastructure (section lookup)
 - `[TINY BUF]` - Harness fault injection (HARNESS_TINY_BUFFERS)
 - `[NET TRACE]` - Harness payload tracing (HARNESS_NET_TRACE)
 - `[EVT GUARD]` - Harness evt-poll NULL guard (HARNESS_EVT_GUARD)
@@ -376,13 +378,15 @@ See [server-dll-versions.md](server-dll-versions.md) for detailed version docume
 All flags are read once at init (or first use) via `GetEnvironmentVariableA`.
 Enable flags (`NETWORKFIX_DISABLE`, `HARNESS_*`) are parsed with `atoi`, so any
 value that parses to `1` counts (`"1"`, `"01"`, `" 1"`); opt-out switches
-(`NETWORKFIX_NODELAY`, `NETWORKFIX_FASTSYNC`) disable only on an exact `"0"`.
+(`NETWORKFIX_NODELAY`, `NETWORKFIX_FASTSYNC`, `NETWORKFIX_RECVFIX`) disable only
+on an exact `"0"`.
 
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `NETWORKFIX_DISABLE` | off | A/B baseline: hooks stay installed but `recv`/`send`/`srv_gameStreamReader` pass through with original game semantics. Does **not** disable fastsync, harness fault-injection/tracing (`HARNESS_TINY_BUFFERS`, `HARNESS_NET_TRACE`), or the evt guard. TCP_NODELAY **is** skipped (see `NETWORKFIX_NODELAY`). |
 | `NETWORKFIX_NODELAY` | on | Set `TCP_NODELAY` on every `server.dll` socket. Re-checked on each call (a cheap `getsockopt` skips sockets already configured), so recycled socket handles are fixed too. `=0` keeps Nagle. Skipped when the fix is disabled. |
 | `NETWORKFIX_FASTSYNC` | on | Patch `server.dll`'s KERNEL32 `Sleep` IAT and clamp `Sleep(30)` to 1 ms. `=0` leaves the original 30 ms pump throttle. Independent of `NETWORKFIX_DISABLE`. |
+| `NETWORKFIX_RECVFIX` | on | Patch the uninitialized byte count in `server.dll`'s receive routine (`mov eax,[esp+0Ch]` becomes `xor eax,eax`). Applied only when the pattern occurs exactly once in `.text`. Skipped when the fix is disabled. |
 | `HARNESS_EVT_GUARD` | off (on in compose) | Signature-checked NULL guard on the game exe evt poll at `0x429800`. Harness-only. |
 | `HARNESS_TINY_BUFFERS` | off | If set to `N` > 0, shrink `SO_SNDBUF`/`SO_RCVBUF` to `N` bytes on each `server.dll` socket (fault injection). |
 | `HARNESS_NET_TRACE` | off | Hex-dump the first 48 bytes of `server.dll` send/recv payloads to `hook_log.txt`. |
