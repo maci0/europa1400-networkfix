@@ -8,6 +8,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "hooks.h"
 #include "MinHook.h"
+#include "code_patches.h"
 #include "logging.h"
 #include "pattern_matcher.h"
 #include "sha256.h"
@@ -1176,6 +1177,119 @@ static void restore_server_sleep_iat(void)
     }
 }
 
+/* Locates server.dll's .text section inside the mapped image. Returns FALSE
+ * when the headers are inconsistent or the section leaves the module. All
+ * header fields are untrusted and bounds-checked like the import walker. */
+HOOK_STATIC BOOL find_server_text_section(BYTE **start, size_t *size)
+{
+    const BYTE             *base = (const BYTE *)g_hServerDll;
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
+    if (!base || g_server_size < sizeof(IMAGE_DOS_HEADER) || dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return FALSE;
+    if (!pe_range_in_module(dos->e_lfanew, sizeof(IMAGE_NT_HEADERS), g_server_size))
+        return FALSE;
+    const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE)
+        return FALSE;
+
+    const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    WORD                        count = nt->FileHeader.NumberOfSections;
+    if (!pe_range_in_module((int64_t)((const BYTE *)sec - base),
+                            (uint64_t)count * sizeof(IMAGE_SECTION_HEADER), g_server_size))
+        return FALSE;
+
+    for (WORD i = 0; i < count; i++)
+    {
+        if (memcmp(sec[i].Name, ".text", 6) != 0)
+            continue;
+        DWORD len = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        if (len == 0 || !pe_range_in_module(sec[i].VirtualAddress, len, g_server_size))
+            return FALSE;
+        *start = (BYTE *)base + sec[i].VirtualAddress;
+        *size = len;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* Writes `len` bytes over code through a temporary writable mapping and
+ * flushes the instruction cache. FALSE leaves the code untouched. */
+static BOOL write_code_bytes(BYTE *dst, const uint8_t *src, size_t len)
+{
+    DWORD oldProtect;
+    if (!VirtualProtect(dst, len, PAGE_EXECUTE_READWRITE, &oldProtect))
+        return FALSE;
+    memcpy(dst, src, len);
+    VirtualProtect(dst, len, oldProtect, &oldProtect);
+    FlushInstructionCache(GetCurrentProcess(), dst, len);
+    return TRUE;
+}
+
+/* Applies one pattern patch. Returns the number of sites written (0 when the
+ * patch was skipped). The sites are only written when the pattern occurs
+ * exactly patch->expected_count times, so an unknown or already patched
+ * build is never modified. */
+HOOK_STATIC size_t apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size)
+{
+    if (!cp_patch_is_valid(patch))
+    {
+        log_msg("[PATCH] Invalid patch definition, skipped");
+        return 0;
+    }
+    if (patch->opt_out_env && env_opt_out(patch->opt_out_env))
+    {
+        log_msg("[%s] Disabled via %s=0", patch->name, patch->opt_out_env);
+        return 0;
+    }
+
+    size_t offsets[CODE_PATCH_MAX_SITES];
+    size_t found = cp_find_all(text, text_size, patch->pattern, patch->pattern_len, offsets,
+                               CODE_PATCH_MAX_SITES);
+    if (found != patch->expected_count)
+    {
+        log_msg("[%s] Pattern found %u times (expected %u), patch not applied", patch->name,
+                (unsigned)found, (unsigned)patch->expected_count);
+        return 0;
+    }
+
+    size_t written = 0;
+    for (size_t i = 0; i < found; i++)
+    {
+        BYTE *site = text + offsets[i] + patch->patch_offset;
+        if (!write_code_bytes(site, patch->replacement, patch->replacement_len))
+        {
+            log_msg("[%s] VirtualProtect failed at %p: %lu", patch->name, (void *)site,
+                    GetLastError());
+            continue;
+        }
+        written++;
+        log_msg("[%s] Patched server.dll at %p (RVA +0x%X)", patch->name, (void *)site,
+                (unsigned)((uintptr_t)site - (uintptr_t)g_hServerDll));
+    }
+    return written;
+}
+
+/* Applies all server.dll code patches. Best-effort: a skipped patch never
+ * fails initialization, the game then just runs with the original code. */
+static void apply_server_code_patches(void)
+{
+    if (!g_hServerDll || g_server_size == 0)
+        return;
+
+    BYTE  *text = NULL;
+    size_t text_size = 0;
+    if (!find_server_text_section(&text, &text_size))
+    {
+        log_msg("[PATCH] server.dll .text section not found, code patches skipped");
+        return;
+    }
+
+    for (const code_patch_t *p = server_code_patches; p->name; p++)
+    {
+        apply_code_patch(p, text, text_size);
+    }
+}
+
 /* Best-effort: failure only means the harness guard is off, never fails init. */
 static BOOL create_evt_guard_hook(void)
 {
@@ -1321,6 +1435,14 @@ BOOL init_hooks(void)
     {
         log_msg("[HOOK] All hooks enabled successfully");
         g_HooksInitialized = TRUE;
+
+        // Code patches for server.dll bugs (uninitialized recv counter). Applied only once every
+        // hook is live, so a failed init still leaves the game completely unpatched. Part of the
+        // fix behaviour, hence off in NETWORKFIX_DISABLE mode.
+        if (server_ok && g_fix_active)
+        {
+            apply_server_code_patches();
+        }
     }
     else
     {

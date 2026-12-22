@@ -63,9 +63,9 @@ $(MINHOOK_DIR)/src/hook.c \
 $(MINHOOK_DIR)/src/trampoline.c
 SHELL_SCRIPTS := harness/entrypoint.sh harness/netem.sh harness/scripts/*.sh harness/drivers/*.sh harness/dxwrapper/fetch.sh
 HDRS := $(wildcard src/*.h) Makefile .clang-format
-CORE_SRCS := src/main.c src/hooks.c src/logging.c src/sha256.c src/pattern_matcher.c src/versions.c
+CORE_SRCS := src/main.c src/hooks.c src/code_patches.c src/logging.c src/sha256.c src/pattern_matcher.c src/versions.c
 SRCS := $(CORE_SRCS) $(MINHOOK_SRCS)
-TEST_CORE_SRCS := test/test_hooks.c src/hooks.c src/logging.c src/sha256.c src/pattern_matcher.c src/versions.c
+TEST_CORE_SRCS := test/test_hooks.c src/hooks.c src/code_patches.c src/logging.c src/sha256.c src/pattern_matcher.c src/versions.c
 TEST_SRCS := $(TEST_CORE_SRCS) $(MINHOOK_SRCS)
 CFLAGS := -I$(MINHOOK_DIR)/include -Isrc
 LDFLAGS := -lc -lws2_32 -lshlwapi -ladvapi32 -luser32

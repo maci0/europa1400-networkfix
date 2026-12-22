@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Connections dropped with `recv: Suspicious parameters ... len=-63xxx` and
+  WSAEFAULT (10014). Root cause is an uninitialized variable in `server.dll`'s
+  receive routine: when a message's payload arrives in a later `recv` call than
+  its 3-byte header, the low 16 bits of the connection address are added to the
+  received-byte counter. networkfix now patches the load to `xor eax, eax`
+  (`NETWORKFIX_RECVFIX`).
+
 ## [0.7.0] - 2026-12-12
 
 ### Changed
