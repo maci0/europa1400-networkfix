@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its 3-byte header, the low 16 bits of the connection address are added to the
   received-byte counter. networkfix now patches the load to `xor eax, eax`
   (`NETWORKFIX_RECVFIX`).
+- Clients were disconnected after about 5 minutes without traffic, for example
+  while waiting at the change of year. `server.dll`'s 300000 ms idle check only
+  runs when `recv` returns 0, which the `WSAEWOULDBLOCK` conversion made happen
+  for idle sockets. The limit is raised to 30 minutes
+  (`NETWORKFIX_IDLETIMEOUT`).
 
 ## [0.7.0] - 2026-12-12
 

@@ -1436,9 +1436,10 @@ BOOL init_hooks(void)
         log_msg("[HOOK] All hooks enabled successfully");
         g_HooksInitialized = TRUE;
 
-        // Code patches for server.dll bugs (uninitialized recv counter). Applied only once every
-        // hook is live, so a failed init still leaves the game completely unpatched. Part of the
-        // fix behaviour, hence off in NETWORKFIX_DISABLE mode.
+        // Code patches for server.dll bugs (uninitialized recv counter, idle
+        // timeout). Applied only once every hook is live, so a failed init
+        // still leaves the game completely unpatched. Part of the fix
+        // behaviour, hence off in NETWORKFIX_DISABLE mode.
         if (server_ok && g_fix_active)
         {
             apply_server_code_patches();

@@ -36,6 +36,7 @@ On a real Windows install the Gold Edition ASI loader picks up `networkfix.asi` 
 3. **Game-specific hook** (`srv_gameStreamReader`): resets the persistent `ctx[0xE]` error flag that causes "Out of Sync"
 4. **Fast sync**: clamps `server.dll`'s pump `Sleep(30)` to 1 ms via its KERNEL32 IAT (off with `NETWORKFIX_FASTSYNC=0`)
 5. **Receive counter fix**: patches an uninitialized variable in `server.dll`'s receive routine that corrupts the byte counter whenever a message's payload arrives in a later `recv` than its header. Symptom: `recv` called with a negative length (WSAEFAULT 10014) and a dropped connection (off with `NETWORKFIX_RECVFIX=0`)
+6. **Idle timeout**: raises `server.dll`'s per-connection idle limit from 5 to 30 minutes. The limit only becomes active because of the `WSAEWOULDBLOCK` conversion in (1), and it dropped clients who waited at the change of year (off with `NETWORKFIX_IDLETIMEOUT=0`)
 
 ### Technical Stack
 
@@ -150,6 +151,11 @@ CycloneDX `sbom.json`. Only the `.asi` goes into the game directory.
 - **Symptoms:** The session aborts, sometimes right after a change of year, and `hook_log.txt` shows `recv: Suspicious parameters` with a large negative length followed by error 10014 (WSAEFAULT).
 - **Cause:** An uninitialized variable in `server.dll`'s receive routine (`0x10009B28` in the German Steam build). When the header of a message arrived in an earlier `recv` call than its payload, the low 16 bits of the connection address are added to the received-byte counter, so the remaining length turns negative.
 - **Fix:** Patched in memory at startup (`[RECVFIX]` in the log). Check the log for `[RECVFIX] Patched server.dll`.
+
+#### Disconnect After Waiting 5 Minutes
+- **Symptoms:** The session ends when players wait (for example at the change of year) for about 5 minutes, without an error in the log.
+- **Cause:** `server.dll` closes a connection after 300000 ms without traffic. The check only runs when `recv` returns 0, which the unpatched game never does for an idle socket but networkfix does.
+- **Fix:** The limit is raised to 30 minutes (`[IDLETIMEOUT]` in the log).
 
 #### Hook Creation Failures
 - **Symptoms:** Log shows "Failed to create hook" messages

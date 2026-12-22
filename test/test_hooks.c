@@ -1332,7 +1332,7 @@ static void test_server_code_patch_table_is_valid(void)
     {
         CHECK(cp_patch_is_valid(p), "patch %s is not valid", p->name);
     }
-    CHECK(n == 1, "expected 1 patch, got %d", n);
+    CHECK(n == 2, "expected 2 patches, got %d", n);
 
     code_patch_t bad = server_code_patches[0];
     bad.patch_offset = bad.pattern_len; /* write would leave the match */

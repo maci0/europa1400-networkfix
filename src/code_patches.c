@@ -43,9 +43,30 @@ static const uint8_t recvfix_replacement[] = {
     0x90, 0x90  /* nop; nop     */
 };
 
-const code_patch_t server_code_patches[] = {
+/*
+ * IDLETIMEOUT: 5-minute idle disconnect.
+ *
+ * Each connection stores a deadline of GetTickCount() + 300000 ms (0x493E0),
+ * refreshed on every completed receive or send. The deadline is only checked
+ * when recv() returns 0. In the unpatched game an idle socket returns
+ * SOCKET_ERROR/WSAEWOULDBLOCK, so the check never runs. networkfix turns
+ * WSAEWOULDBLOCK into a 0-byte receive, which makes the check live: when the
+ * host neither receives from nor sends to a client for 5 minutes (for example
+ * while players wait at the change of year) the connection is closed.
+ *
+ *     add eax, 493E0h   ; 05 E0 93 04 00  (3 sites: connect, recv, send)
+ *
+ * The fix raises the limit to 30 minutes. Real disconnects are still detected
+ * right away because they surface as WSAECONNRESET / WSAECONNABORTED.
+ */
+static const uint8_t idletimeout_pattern[] = {0x05, 0xE0, 0x93, 0x04, 0x00}; /* add eax, 300000 */
+static const uint8_t idletimeout_replacement[] = {0x40, 0x77, 0x1B, 0x00};   /* 1800000 (LE)   */
+
+const code_patch_t   server_code_patches[] = {
     {"RECVFIX", "NETWORKFIX_RECVFIX", recvfix_pattern, sizeof(recvfix_pattern), 0,
      recvfix_replacement, sizeof(recvfix_replacement), 1},
+    {"IDLETIMEOUT", "NETWORKFIX_IDLETIMEOUT", idletimeout_pattern, sizeof(idletimeout_pattern), 1,
+     idletimeout_replacement, sizeof(idletimeout_replacement), 3},
     {NULL, NULL, NULL, 0, 0, NULL, 0, 0} // Sentinel
 };
 
