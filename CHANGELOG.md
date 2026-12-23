@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The game closed without an error message after playing for a while
+  (access violation in `Europa1400Gold.exe` at offset `0x000D2479`). One code
+  path creates a full-screen fade-in overlay without the auto-free flag and
+  discards the pointer, so each run leaks one of the 32 overlay slots. When
+  the table is full the next fade gets NULL, which is dereferenced without a
+  check. networkfix now passes the auto-free flag there like every other
+  fade-in (`NETWORKFIX_FADEFIX`).
+
 ## [0.8.0] - 2026-12-23
 
 ### Fixed

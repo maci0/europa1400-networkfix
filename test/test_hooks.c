@@ -1334,6 +1334,13 @@ static void test_server_code_patch_table_is_valid(void)
     }
     CHECK(n == 2, "expected 2 patches, got %d", n);
 
+    int g = 0;
+    for (const code_patch_t *p = game_code_patches; p->name; p++, g++)
+    {
+        CHECK(cp_patch_is_valid(p), "game patch %s is not valid", p->name);
+    }
+    CHECK(g == 1, "expected 1 game patch, got %d", g);
+
     code_patch_t bad = server_code_patches[0];
     bad.patch_offset = bad.pattern_len; /* write would leave the match */
     CHECK(!cp_patch_is_valid(&bad), "out-of-range write must be rejected");
@@ -1356,9 +1363,9 @@ static BYTE *make_fake_text(const code_patch_t *p, int copies, size_t *size)
     return text;
 }
 
-static void test_apply_code_patch_writes_each_expected_site(void)
+static void check_patch_table_on_fake_text(const code_patch_t *table)
 {
-    for (const code_patch_t *p = server_code_patches; p->name; p++)
+    for (const code_patch_t *p = table; p->name; p++)
     {
         size_t size = 0;
         BYTE  *text = make_fake_text(p, (int)p->expected_count, &size);
@@ -1366,7 +1373,7 @@ static void test_apply_code_patch_writes_each_expected_site(void)
         if (!text)
             return;
 
-        size_t written = apply_code_patch(p, text, size);
+        size_t written = apply_code_patch(p, text, size, text, "test");
         CHECK(written == p->expected_count, "%s: wrote %u sites, expected %u", p->name,
               (unsigned)written, (unsigned)p->expected_count);
         for (size_t i = 0; i < p->expected_count; i++)
@@ -1376,9 +1383,16 @@ static void test_apply_code_patch_writes_each_expected_site(void)
                   p->name, (unsigned)i);
         }
         /* Already patched: the pattern is gone, a second run changes nothing. */
-        CHECK(apply_code_patch(p, text, size) == 0, "%s: second run must be a no-op", p->name);
+        CHECK(apply_code_patch(p, text, size, text, "test") == 0, "%s: second run must be a no-op",
+              p->name);
         VirtualFree(text, 0, MEM_RELEASE);
     }
+}
+
+static void test_apply_code_patch_writes_each_expected_site(void)
+{
+    check_patch_table_on_fake_text(server_code_patches);
+    check_patch_table_on_fake_text(game_code_patches);
 }
 
 static void test_apply_code_patch_skips_on_unexpected_count(void)
@@ -1389,7 +1403,7 @@ static void test_apply_code_patch_skips_on_unexpected_count(void)
     CHECK(text != NULL, "VirtualAlloc failed");
     if (!text)
         return;
-    CHECK(apply_code_patch(p, text, size) == 0, "two matches must not be patched");
+    CHECK(apply_code_patch(p, text, size, text, "test") == 0, "two matches must not be patched");
     CHECK(memcmp(text + 100, p->pattern, p->pattern_len) == 0, "first site was modified");
     CHECK(memcmp(text + 400, p->pattern, p->pattern_len) == 0, "second site was modified");
     VirtualFree(text, 0, MEM_RELEASE);
@@ -1404,7 +1418,7 @@ static void test_apply_code_patch_honours_opt_out(void)
     if (!text)
         return;
     SetEnvironmentVariableA(p->opt_out_env, "0");
-    CHECK(apply_code_patch(p, text, size) == 0, "opt-out must skip the patch");
+    CHECK(apply_code_patch(p, text, size, text, "test") == 0, "opt-out must skip the patch");
     CHECK(memcmp(text + 100, p->pattern, p->pattern_len) == 0, "site modified despite opt-out");
     SetEnvironmentVariableA(p->opt_out_env, NULL);
     VirtualFree(text, 0, MEM_RELEASE);
@@ -1436,7 +1450,8 @@ static void check_code_patches_on_image(HMODULE h, size_t image_size)
             printf("    %s: %u site(s)\n", p->name, (unsigned)n);
             CHECK(n == p->expected_count, "%s: found %u sites, expected %u", p->name, (unsigned)n,
                   (unsigned)p->expected_count);
-            CHECK(apply_code_patch(p, text, text_size) == p->expected_count,
+            CHECK(apply_code_patch(p, text, text_size, (const BYTE *)h, "server.dll") ==
+                      p->expected_count,
                   "%s: not applied to the real image", p->name);
         }
     }

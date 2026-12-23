@@ -37,6 +37,7 @@ On a real Windows install the Gold Edition ASI loader picks up `networkfix.asi` 
 4. **Fast sync**: clamps `server.dll`'s pump `Sleep(30)` to 1 ms via its KERNEL32 IAT (off with `NETWORKFIX_FASTSYNC=0`)
 5. **Receive counter fix**: patches an uninitialized variable in `server.dll`'s receive routine that corrupts the byte counter whenever a message's payload arrives in a later `recv` than its header. Symptom: `recv` called with a negative length (WSAEFAULT 10014) and a dropped connection (off with `NETWORKFIX_RECVFIX=0`)
 6. **Idle timeout**: raises `server.dll`'s per-connection idle limit from 5 to 30 minutes. The limit only becomes active because of the `WSAEWOULDBLOCK` conversion in (1), and it dropped clients who waited at the change of year (off with `NETWORKFIX_IDLETIMEOUT=0`)
+7. **Fade overlay leak**: the game executable creates one full-screen fade-in overlay that is never freed. After 32 of them the overlay table is full and the game crashes with an access violation (`Europa1400Gold.exe`, offset `0x000D2479`). The patch lets that overlay free itself like every other fade-in (off with `NETWORKFIX_FADEFIX=0`)
 
 ### Technical Stack
 
@@ -156,6 +157,11 @@ CycloneDX `sbom.json`. Only the `.asi` goes into the game directory.
 - **Symptoms:** The session ends when players wait (for example at the change of year) for about 5 minutes, without an error in the log.
 - **Cause:** `server.dll` closes a connection after 300000 ms without traffic. The check only runs when `recv` returns 0, which the unpatched game never does for an idle socket but networkfix does.
 - **Fix:** The limit is raised to 30 minutes (`[IDLETIMEOUT]` in the log).
+
+#### Game Closes Without Error After Playing for a While
+- **Symptoms:** The game simply quits. The Windows reliability history shows an `APPCRASH` in `Europa1400Gold.exe` with exception code `c0000005` at offset `000d2479`.
+- **Cause:** A leaked fade-in overlay in the game executable fills the fixed table of 32 overlays; the next fade gets NULL and the game dereferences it.
+- **Fix:** Patched in memory at startup (`[FADEFIX]` in the log).
 
 #### Hook Creation Failures
 - **Symptoms:** Log shows "Failed to create hook" messages

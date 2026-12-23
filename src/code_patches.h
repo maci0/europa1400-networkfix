@@ -45,4 +45,7 @@ int cp_patch_is_valid(const code_patch_t *patch);
 /* The patches applied to server.dll, terminated by an entry with name NULL. */
 extern const code_patch_t server_code_patches[];
 
+/* The patches applied to the game executable, terminated likewise. */
+extern const code_patch_t game_code_patches[];
+
 #endif // CODE_PATCHES_H

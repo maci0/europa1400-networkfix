@@ -1177,16 +1177,17 @@ static void restore_server_sleep_iat(void)
     }
 }
 
-/* Locates server.dll's .text section inside the mapped image. Returns FALSE
- * when the headers are inconsistent or the section leaves the module. All
- * header fields are untrusted and bounds-checked like the import walker. */
-HOOK_STATIC BOOL find_server_text_section(BYTE **start, size_t *size)
+/* Locates the .text section of a mapped module image of `image_size` bytes.
+ * Returns FALSE when the headers are inconsistent or the section leaves the
+ * module. All header fields are untrusted and bounds-checked like the import
+ * walker. */
+HOOK_STATIC BOOL find_module_text_section(const BYTE *base, size_t image_size, BYTE **start,
+                                          size_t *size)
 {
-    const BYTE             *base = (const BYTE *)g_hServerDll;
     const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
-    if (!base || g_server_size < sizeof(IMAGE_DOS_HEADER) || dos->e_magic != IMAGE_DOS_SIGNATURE)
+    if (!base || image_size < sizeof(IMAGE_DOS_HEADER) || dos->e_magic != IMAGE_DOS_SIGNATURE)
         return FALSE;
-    if (!pe_range_in_module(dos->e_lfanew, sizeof(IMAGE_NT_HEADERS), g_server_size))
+    if (!pe_range_in_module(dos->e_lfanew, sizeof(IMAGE_NT_HEADERS), image_size))
         return FALSE;
     const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE)
@@ -1195,7 +1196,7 @@ HOOK_STATIC BOOL find_server_text_section(BYTE **start, size_t *size)
     const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
     WORD                        count = nt->FileHeader.NumberOfSections;
     if (!pe_range_in_module((int64_t)((const BYTE *)sec - base),
-                            (uint64_t)count * sizeof(IMAGE_SECTION_HEADER), g_server_size))
+                            (uint64_t)count * sizeof(IMAGE_SECTION_HEADER), image_size))
         return FALSE;
 
     for (WORD i = 0; i < count; i++)
@@ -1203,13 +1204,19 @@ HOOK_STATIC BOOL find_server_text_section(BYTE **start, size_t *size)
         if (memcmp(sec[i].Name, ".text", 6) != 0)
             continue;
         DWORD len = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
-        if (len == 0 || !pe_range_in_module(sec[i].VirtualAddress, len, g_server_size))
+        if (len == 0 || !pe_range_in_module(sec[i].VirtualAddress, len, image_size))
             return FALSE;
         *start = (BYTE *)base + sec[i].VirtualAddress;
         *size = len;
         return TRUE;
     }
     return FALSE;
+}
+
+/* .text section of server.dll (see find_module_text_section). */
+HOOK_STATIC BOOL find_server_text_section(BYTE **start, size_t *size)
+{
+    return find_module_text_section((const BYTE *)g_hServerDll, g_server_size, start, size);
 }
 
 /* Writes `len` bytes over code through a temporary writable mapping and
@@ -1229,7 +1236,8 @@ static BOOL write_code_bytes(BYTE *dst, const uint8_t *src, size_t len)
  * patch was skipped). The sites are only written when the pattern occurs
  * exactly patch->expected_count times, so an unknown or already patched
  * build is never modified. */
-HOOK_STATIC size_t apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size)
+HOOK_STATIC size_t apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size,
+                                    const BYTE *module_base, const char *module_name)
 {
     if (!cp_patch_is_valid(patch))
     {
@@ -1263,8 +1271,8 @@ HOOK_STATIC size_t apply_code_patch(const code_patch_t *patch, BYTE *text, size_
             continue;
         }
         written++;
-        log_msg("[%s] Patched server.dll at %p (RVA +0x%X)", patch->name, (void *)site,
-                (unsigned)((uintptr_t)site - (uintptr_t)g_hServerDll));
+        log_msg("[%s] Patched %s at %p (RVA +0x%X)", patch->name, module_name, (void *)site,
+                (unsigned)((uintptr_t)site - (uintptr_t)module_base));
     }
     return written;
 }
@@ -1286,7 +1294,35 @@ static void apply_server_code_patches(void)
 
     for (const code_patch_t *p = server_code_patches; p->name; p++)
     {
-        apply_code_patch(p, text, text_size);
+        apply_code_patch(p, text, text_size, (const BYTE *)g_hServerDll, "server.dll");
+    }
+}
+
+/* Applies all code patches for the game executable. The Steam build keeps its
+ * .text encrypted on disk and decrypts it before the game code runs; plugins
+ * are loaded by the game's ASI loader after that. Should the code still be
+ * encrypted, no pattern matches and nothing is written. */
+static void apply_game_code_patches(void)
+{
+    HMODULE    exe = GetModuleHandleA(NULL);
+    MODULEINFO mi = {0};
+    if (!exe || !GetModuleInformation(GetCurrentProcess(), exe, &mi, sizeof(mi)))
+    {
+        log_msg("[PATCH] Game module information unavailable, game code patches skipped");
+        return;
+    }
+
+    BYTE  *text = NULL;
+    size_t text_size = 0;
+    if (!find_module_text_section((const BYTE *)exe, mi.SizeOfImage, &text, &text_size))
+    {
+        log_msg("[PATCH] Game .text section not found, game code patches skipped");
+        return;
+    }
+
+    for (const code_patch_t *p = game_code_patches; p->name; p++)
+    {
+        apply_code_patch(p, text, text_size, (const BYTE *)exe, "game executable");
     }
 }
 
@@ -1443,6 +1479,10 @@ BOOL init_hooks(void)
         if (server_ok && g_fix_active)
         {
             apply_server_code_patches();
+        }
+        if (g_fix_active)
+        {
+            apply_game_code_patches();
         }
     }
     else
