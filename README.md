@@ -38,6 +38,7 @@ On a real Windows install the Gold Edition ASI loader picks up `networkfix.asi` 
 5. **Receive counter fix**: patches an uninitialized variable in `server.dll`'s receive routine that corrupts the byte counter whenever a message's payload arrives in a later `recv` than its header. Symptom: `recv` called with a negative length (WSAEFAULT 10014) and a dropped connection (off with `NETWORKFIX_RECVFIX=0`)
 6. **Idle timeout**: raises `server.dll`'s per-connection idle limit from 5 to 30 minutes. The limit only becomes active because of the `WSAEWOULDBLOCK` conversion in (1), and it dropped clients who waited at the change of year (off with `NETWORKFIX_IDLETIMEOUT=0`)
 7. **Fade overlay leak**: the game executable creates one full-screen fade-in overlay that is never freed. After 32 of them the overlay table is full and the game crashes with an access violation (`Europa1400Gold.exe`, offset `0x000D2479`). The patch lets that overlay free itself like every other fade-in (off with `NETWORKFIX_FADEFIX=0`)
+8. **KillEmitter guard**: the game crashes when a script kills a particle emitter with a NULL handle (`Europa1400Gold.exe`, offset `0x00047CDB`). The handle check treats NULL as valid, `KillEmitter` dereferences it. A hook makes `KillEmitter(NULL)` a no-op (off with `NETWORKFIX_EMITTERFIX=0`)
 
 ### Technical Stack
 

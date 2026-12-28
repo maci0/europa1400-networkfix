@@ -1327,6 +1327,88 @@ static void apply_game_code_patches(void)
 }
 
 /* Best-effort: failure only means the harness guard is off, never fails init. */
+/*
+ * EMITTERFIX: KillEmitter(NULL) crash in the game executable.
+ *
+ * The script commands KillParticle and KillEmitter (handlers at 0x0040EAD0
+ * and 0x0040EDD0 in the German Steam build) validate the handle with
+ * 0x0041B880 and then call KillEmitter (0x00447CD0). The validator treats a
+ * NULL handle as valid (`test esi, esi; je -> return 1`), but KillEmitter
+ * dereferences it right away:
+ *
+ *     00447CD7  mov  esi, [esp+8]          ; emitter = NULL
+ *     00447CDB  mov  eax, [esi+2F4h]       ; access violation at 0x000002F4
+ *
+ * A crash dump (APPCRASH, c0000005 at offset 0x00047CDB, read of 0x2F4)
+ * showed the call coming from the KillEmitter script command with a NULL
+ * handle, so a script killed an emitter that does not (or no longer) exist.
+ *
+ * KillEmitter is hooked and returns without doing anything for NULL, which
+ * is what the validator already promises. Both callers ignore the return
+ * value. The function is located by its prologue, which must occur exactly
+ * once in the game's .text; otherwise no hook is installed.
+ */
+static const uint8_t kill_emitter_sig[] = {
+    0x8B, 0x0D, 0x50, 0x4F, 0x62, 0x00, /* mov ecx, [624F50h]     */
+    0x56,                               /* push esi               */
+    0x8B, 0x74, 0x24, 0x08,             /* mov esi, [esp+8]       */
+    0x8B, 0x86, 0xF4, 0x02, 0x00, 0x00, /* mov eax, [esi+2F4h]    */
+    0x3B, 0xC1                          /* cmp eax, ecx           */
+};
+static void(__cdecl *real_kill_emitter)(void *emitter) = NULL;
+
+static void __cdecl hook_kill_emitter(void *emitter)
+{
+    if (emitter == NULL && g_fix_active)
+    {
+        log_msg_rate_limited("emitterfix", "[EMITTERFIX] KillEmitter(NULL) skipped");
+        return;
+    }
+    real_kill_emitter(emitter);
+}
+
+/* Best-effort: failure only means the game runs without the guard. */
+static BOOL create_kill_emitter_hook(void)
+{
+    if (env_opt_out("NETWORKFIX_EMITTERFIX"))
+    {
+        log_msg("[EMITTERFIX] Disabled via NETWORKFIX_EMITTERFIX=0");
+        return FALSE;
+    }
+
+    HMODULE    exe = GetModuleHandleA(NULL);
+    MODULEINFO mi = {0};
+    BYTE      *text = NULL;
+    size_t     text_size = 0;
+    if (!exe || !GetModuleInformation(GetCurrentProcess(), exe, &mi, sizeof(mi)) ||
+        !find_module_text_section((const BYTE *)exe, mi.SizeOfImage, &text, &text_size))
+    {
+        log_msg("[EMITTERFIX] Game .text section not found, guard not installed");
+        return FALSE;
+    }
+
+    size_t offset = 0;
+    size_t found =
+        cp_find_all(text, text_size, kill_emitter_sig, sizeof(kill_emitter_sig), &offset, 1);
+    if (found != 1)
+    {
+        log_msg("[EMITTERFIX] KillEmitter found %u times (expected 1), guard not installed",
+                (unsigned)found);
+        return FALSE;
+    }
+
+    LPVOID    target = text + offset;
+    MH_STATUS status = MH_CreateHook(target, hook_kill_emitter, (void **)&real_kill_emitter);
+    if (status != MH_OK)
+    {
+        log_msg("[EMITTERFIX] MH_CreateHook failed: %s (%d)", MH_StatusToString(status),
+                (int)status);
+        return FALSE;
+    }
+    log_msg("[EMITTERFIX] Installed KillEmitter NULL guard at %p", target);
+    return TRUE;
+}
+
 static BOOL create_evt_guard_hook(void)
 {
     if (!env_flag("HARNESS_EVT_GUARD"))
@@ -1458,7 +1540,10 @@ BOOL init_hooks(void)
     // the session never launches. The pacing is authentic game behavior.
     BOOL guard_ok = create_evt_guard_hook();
 
-    if (!server_ok && !guard_ok)
+    // Game executable guard (behaviour gated on the fix state inside the hook)
+    BOOL emitter_ok = create_kill_emitter_hook();
+
+    if (!server_ok && !guard_ok && !emitter_ok)
     {
         log_msg("[HOOK] Nothing to hook, MinHook released");
         MH_Uninitialize();

@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the table is full the next fade gets NULL, which is dereferenced without a
   check. networkfix now passes the auto-free flag there like every other
   fade-in (`NETWORKFIX_FADEFIX`).
+- The game crashed with an access violation in `Europa1400Gold.exe` at
+  offset `0x00047CDB` (read of `0x2F4`). The script commands `KillEmitter`
+  and `KillParticle` accept a NULL handle as valid, but the game's
+  `KillEmitter` dereferences it. networkfix now hooks `KillEmitter` and skips
+  NULL (`NETWORKFIX_EMITTERFIX`).
 
 ## [0.8.0] - 2026-12-23
 
