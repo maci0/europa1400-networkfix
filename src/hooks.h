@@ -35,13 +35,15 @@ BOOL is_safe_server_path(const char *path);
 BOOL path_is_within_dir(const char *path, const char *dir);
 BOOL server_hash_mismatch(const char pre[SHA256_HEX_SIZE], const char post[SHA256_HEX_SIZE]);
 IMAGE_THUNK_DATA *find_kernel32_sleep_thunk(void);
-BOOL              find_server_text_section(BYTE **start, size_t *size);
-size_t            apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size);
-BOOL              init_server_module(void);
-void              reset_server_globals(void);
-extern HMODULE    g_hServerDll;
-extern DWORD      g_server_rva;
-extern size_t     g_server_size;
+BOOL   find_module_text_section(const BYTE *base, size_t image_size, BYTE **start, size_t *size);
+BOOL   find_server_text_section(BYTE **start, size_t *size);
+size_t apply_code_patch(const code_patch_t *patch, BYTE *text, size_t text_size,
+                        const BYTE *module_base, const char *module_name);
+BOOL   init_server_module(void);
+void   reset_server_globals(void);
+extern HMODULE g_hServerDll;
+extern DWORD   g_server_rva;
+extern size_t  g_server_size;
 /* A/B baseline switch (NETWORKFIX_DISABLE) and the socket option it gates. */
 extern BOOL g_fix_active;
 void        maybe_set_nodelay(SOCKET s);
